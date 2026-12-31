@@ -12,6 +12,7 @@ import (
 	"server_control_spotify/internal/config"
 	"server_control_spotify/internal/handlers"
 	"server_control_spotify/internal/httpserver"
+	"server_control_spotify/internal/soloistclient"
 	"server_control_spotify/internal/spotifyclient"
 )
 
@@ -23,7 +24,19 @@ func main() {
 		log.Fatalf("spotify client init failed: %v", err)
 	}
 
-	h := handlers.New(spotifyClient)
+	soloist := soloistclient.New(soloistclient.Config{
+		WebSocketURL: cfg.SoloistWebSocketURL,
+		DataDir:      cfg.SoloistDataDir,
+	}, log.Default())
+	soloistCtx, cancelSoloist := context.WithCancel(context.Background())
+	defer cancelSoloist()
+	soloistDone := make(chan struct{})
+	go func() {
+		defer close(soloistDone)
+		soloist.Run(soloistCtx)
+	}()
+
+	h := handlers.New(spotifyClient, soloist)
 	router := httpserver.NewRouter(h)
 	server := httpserver.New(cfg.Addr, router)
 
@@ -32,6 +45,7 @@ func main() {
 
 	go func() {
 		<-shutdownCh
+		cancelSoloist()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := server.Shutdown(ctx); err != nil {
@@ -40,7 +54,10 @@ func main() {
 	}()
 
 	log.Printf("listening on %s", cfg.Addr)
-	if err := server.Start(); err != nil && err != http.ErrServerClosed {
+	err = server.Start()
+	cancelSoloist()
+	<-soloistDone
+	if err != nil && err != http.ErrServerClosed {
 		log.Fatalf("server stopped: %v", err)
 	}
 }

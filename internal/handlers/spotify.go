@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	"github.com/zmb3/spotify/v2"
+
+	"server_control_spotify/internal/soloistclient"
 )
 
 type SpotifyService interface {
@@ -13,12 +15,17 @@ type SpotifyService interface {
 	CurrentUser(ctx context.Context) (*spotify.PrivateUser, error)
 }
 
-type Handler struct {
-	Spotify SpotifyService
+type SoloistStatusService interface {
+	Status() soloistclient.Status
 }
 
-func New(spotify SpotifyService) *Handler {
-	return &Handler{Spotify: spotify}
+type Handler struct {
+	Spotify SpotifyService
+	Soloist SoloistStatusService
+}
+
+func New(spotify SpotifyService, soloist SoloistStatusService) *Handler {
+	return &Handler{Spotify: spotify, Soloist: soloist}
 }
 
 func (h *Handler) SpotifyMe(w http.ResponseWriter, r *http.Request) {
